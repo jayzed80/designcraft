@@ -710,3 +710,45 @@ fn refreshing_live_caption_prunes_story_hyperlinks() {
     assert!(s.doc().unwrap().doc.hyperlinks.iter().all(|h| h.id != hid));
     s.doc().unwrap().doc.check().unwrap();
 }
+
+fn linked(initial: &str, word: &str) -> (Session, StoryId, u64) {
+    let (mut s, sid, _) = fixture(initial);
+    let a = initial.find(word).unwrap();
+    s.execute("text.select", &json!({"story": sid.0, "anchor": a, "focus": a + word.len()})).unwrap();
+    let hid = s.execute("hyperlink.create", &json!({"url": "mailto:example@example.com"})).unwrap()["ids"][0].as_u64().unwrap();
+    (s, sid, hid)
+}
+
+fn assert_covers(s: &Session, sid: StoryId, hid: u64, word: &str) {
+    let (a, b) = text_hyperlink_range(s, hid);
+    let text = &s.doc().unwrap().doc.story(sid).unwrap().text;
+    assert_eq!(text.get(a..b), Some(word), "link range {a}..{b} in {text:?}");
+}
+
+#[test]
+fn replace_range_before_link_keeps_link_on_its_text() {
+    let (mut s, sid, hid) = linked("Hi there, mail example@example.com now.", "example@example.com");
+    s.execute("story.replaceRange", &json!({"story": sid.0, "start": 0, "end": 2, "text": "Hello again"})).unwrap();
+    assert_covers(&s, sid, hid, "example@example.com");
+}
+
+#[test]
+fn find_change_before_link_keeps_link_on_its_text() {
+    let (mut s, sid, hid) = linked("Hi there, mail example@example.com now.", "example@example.com");
+    s.execute("find.change", &json!({"find": "there", "change": "everybody out there"})).unwrap();
+    assert_covers(&s, sid, hid, "example@example.com");
+}
+
+#[test]
+fn cut_and_paste_before_link_keeps_link_on_its_text() {
+    let (mut s, sid, hid) = linked("Hi there, mail example@example.com now.", "example@example.com");
+    s.execute("text.select", &json!({"story": sid.0, "anchor": 3, "focus": 9})).unwrap();
+    s.execute("edit.cut", &json!({})).unwrap();
+    assert_covers(&s, sid, hid, "example@example.com");
+    s.execute("text.select", &json!({"story": sid.0, "anchor": 0, "focus": 0})).unwrap();
+    s.execute("edit.paste", &json!({})).unwrap();
+    assert_covers(&s, sid, hid, "example@example.com");
+    s.execute("text.select", &json!({"story": sid.0, "anchor": 0, "focus": 0})).unwrap();
+    s.execute("edit.paste", &json!({"text": "zz"})).unwrap();
+    assert_covers(&s, sid, hid, "example@example.com");
+}
