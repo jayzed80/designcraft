@@ -243,6 +243,65 @@ mod tests {
         assert_eq!(style_of(note.char_format_of(4)), json!("Italic"), "the endnote keeps its italic");
     }
 
+    /// Applying the frame's own paragraph style again in the endnote frame strips overrides the
+    /// style already gives there, without changing a paragraph; the endnotes keep theirs.
+    #[test]
+    fn reapplying_the_endnote_paragraph_style_in_the_frame_keeps_the_endnote_formatting() {
+        let mut s = Session::new();
+        s.execute("file.new", &json!({"pages": 1})).unwrap();
+        let a = s.execute("frame.create", &json!({"rect": [72, 72, 400, 300], "content": "text", "text": "Alpha beta."})).unwrap();
+        s.execute("text.select", &json!({"story": a["story"], "anchor": 5, "focus": 5})).unwrap();
+        let r = s.execute("endnote.insert", &json!({"text": "See Moby-Dick."})).unwrap();
+        let esid = s.doc().unwrap().doc.endnote_story.unwrap();
+        let text = s.doc().unwrap().doc.stories[&esid].text.clone();
+        let moby = text.find("Moby-Dick").unwrap();
+        s.execute("text.select", &json!({"story": esid.0, "anchor": moby, "focus": moby + "Moby-Dick".len()})).unwrap();
+        s.execute("type.char", &json!({"attrs": {"fontStyle": "Italic"}})).unwrap();
+        s.execute("style.paragraph.create", &json!({"name": "Quote", "chars": {"fontStyle": "Italic"}})).unwrap();
+        s.execute("endnote.options", &json!({"paraStyle": "Quote"})).unwrap();
+        let shown = s.doc().unwrap().doc.stories[&esid].clone();
+        assert_eq!(shown.paras[shown.para_at(moby)].style, "Quote");
+        s.execute("text.select", &json!({"story": esid.0, "anchor": moby, "focus": moby + "Moby-Dick".len()})).unwrap();
+        s.execute("style.paragraph.apply", &json!({"name": "Quote"})).unwrap();
+        s.execute("endnote.options", &json!({"paraStyle": "[Basic Paragraph]"})).unwrap();
+        let d = s.doc().unwrap().doc.clone();
+        let sid = designcraft_doc::StoryId(r["story"].as_u64().unwrap());
+        let note = &d.stories[&sid].endnote(r["id"].as_u64().unwrap()).unwrap().text;
+        let style_of = |f: &designcraft_doc::CharFormat| serde_json::to_value(&f.over).unwrap()["fontStyle"].clone();
+        assert_eq!(style_of(note.char_format_of(moby - text.find("See").unwrap())), json!("Italic"), "the endnote keeps its italic");
+    }
+
+    /// An edit that formats an endnote and its text in the frame differently leaves the endnote
+    /// with its own result: the frame's formatting is not copied over it.
+    #[test]
+    fn an_endnote_formatted_by_the_edit_keeps_its_own_result() {
+        let mut s = Session::new();
+        s.execute("file.new", &json!({"pages": 1})).unwrap();
+        let a = s.execute("frame.create", &json!({"rect": [72, 72, 400, 300], "content": "text", "text": "Alpha beta."})).unwrap();
+        s.execute("text.select", &json!({"story": a["story"], "anchor": 5, "focus": 5})).unwrap();
+        let r = s.execute("endnote.insert", &json!({"text": "See Moby-Dick."})).unwrap();
+        let before = (*s.doc().unwrap().doc).clone();
+        let esid = before.endnote_story.unwrap();
+        let sid = designcraft_doc::StoryId(r["story"].as_u64().unwrap());
+        let id = r["id"].as_u64().unwrap();
+        let set = |st: &mut designcraft_doc::Story, at: std::ops::Range<usize>, v: &str| {
+            st.format_chars(at, |f| {
+                let _ = f.over.set_json("fontStyle", &json!(v));
+            });
+        };
+        let mut after = before.clone();
+        let note = &mut after.story_mut(sid).unwrap().endnote_mut(id).unwrap().text;
+        let len = note.len();
+        set(note, 0..len, "Bold");
+        let frame = after.story_mut(esid).unwrap();
+        let moby = frame.text.find("Moby-Dick").unwrap();
+        set(frame, moby..moby + "Moby-Dick".len(), "Italic");
+        after.keep_endnote_frame_formatting(&before);
+        let note = &after.story(sid).unwrap().endnote(id).unwrap().text;
+        let style_of = |f: &designcraft_doc::CharFormat| serde_json::to_value(&f.over).unwrap()["fontStyle"].clone();
+        assert_eq!(style_of(note.char_format_of(4)), json!("Bold"), "the endnote keeps the edit's own result");
+    }
+
     #[test]
     fn deleting_an_endnote_keeps_the_caret_on_its_character() {
         let mut s = Session::new();

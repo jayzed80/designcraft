@@ -421,6 +421,11 @@ pub(super) fn apply_para(s: &mut Session, p: &Value) -> Result<Value> {
         // paragraph, over the overrides the paragraph keeps.
         let mut refused = None;
         for t in &targets {
+            // The endnote frame takes its paragraph styles from the endnote options, and the
+            // overrides this would reset there would go into the endnotes (#1398).
+            if t.cell.is_none() && d.endnote_story == Some(t.story) {
+                continue;
+            }
             if let Some(st) = d.text_story_mut(t.story, t.cell) {
                 let last = if t.range.is_empty() { t.range.start } else { t.range.end.saturating_sub(1) };
                 let touched = st.para_at(t.range.start)..=st.para_at(last);

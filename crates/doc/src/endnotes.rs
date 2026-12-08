@@ -216,6 +216,12 @@ impl crate::Document {
             }
         }
         for (owner, id, len, runs) in changed {
+            // An endnote the edit formatted itself keeps that result (font.replace changes the
+            // endnotes and the frame, each under its own paragraph style).
+            let was = before.story(owner).and_then(|st| st.endnote(id)).map(|n| &n.text.chars);
+            if self.story(owner).and_then(|st| st.endnote(id)).map(|n| &n.text.chars) != was {
+                continue;
+            }
             let Some(note) = self.story_mut(owner).and_then(|st| st.endnote_mut(id)) else { continue };
             if note.text.len() != len {
                 continue;
